@@ -1,0 +1,7 @@
+.esphome/
+build/
+__pycache__/
+*.pyc
+secrets.yaml
+tests/**/build/
+*.sw[m-p]
