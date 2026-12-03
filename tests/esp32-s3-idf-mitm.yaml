@@ -1,0 +1,42 @@
+# MITM-encrypted multi-client BLE-MIDI server test with static passkey.
+esphome:
+  name: midi-ble-test-mitm
+
+esp32:
+  board: esp32-s3-devkitc-1
+  framework:
+    type: esp-idf
+
+logger:
+  level: DEBUG
+
+esp32_ble:
+  name: "BLE MIDI MITM"
+  io_capability: display_only
+  auth_req_mode: sc_mitm_bond
+  max_connections: 3
+
+esp32_ble_server:
+  max_clients: 2
+  passkey: 123456
+
+external_components:
+  - source:
+      type: local
+      path: ../../esphome-midi/components
+  - source:
+      type: local
+      path: ../components
+
+midi_ble:
+  - id: ble_mitm
+    type: server
+    security: encrypted_mitm
+    sysex_max_length: 512
+    tx_buffer_bytes: 1024
+    request_low_latency: true
+    priority_advertising: true
+    on_sysex:
+      - then:
+          - midi.send_sysex:
+              id: ble_mitm

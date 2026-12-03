@@ -1,0 +1,80 @@
+# Shared compile-test config for midi_ble (type: server). Included by per-target test YAMLs.
+
+esp32_ble:
+  name: "ESPHome BLE MIDI"
+  auth_req_mode: sc_bond
+
+midi:
+  - id: midi_bus
+    loopback: true
+    on_note_on:
+      - then:
+          - logger.log:
+              format: "bus note on ch %u note %u vel %u"
+              args: [channel, note, velocity]
+    on_sysex:
+      - then:
+          - lambda: |-
+              ESP_LOGD("test", "bus SysEx payload of %u bytes", (unsigned) data.size());
+
+midi_ble:
+  - id: ble_midi
+    type: server
+    security: encrypted
+    direction: both
+    sysex_max_length: 256
+    mtu: 247
+    max_packets_per_loop: 12
+    thru: [midi_bus]
+    on_connect:
+      - logger.log: "ble_midi subscribed"
+    on_disconnect:
+      - logger.log: "ble_midi disconnected"
+    on_control_change:
+      - channel: 1
+        control: [1, 7]
+        then:
+          - midi.send_control_change:
+              id: midi_bus
+    on_sysex:
+      - then:
+          - lambda: |-
+              ESP_LOGD("test", "ble SysEx payload of %u bytes", (unsigned) data.size());
+    on_realtime:
+      - type: [start, stop]
+        then:
+          - logger.log: "ble_midi transport"
+
+interval:
+  - interval: 10s
+    then:
+      - midi.send_note_on:
+          id: ble_midi
+          note: 60
+      - midi.send_note_off:
+          id: ble_midi
+          note: 60
+      - midi.send_program_change:
+          id: ble_midi
+          channel: 10
+          program: 3
+      - midi.send_pitch_bend:
+          id: ble_midi
+          value: 4000
+      - midi.send_sysex:
+          id: ble_midi
+          data: [0x7E, 0x7F, 0x06, 0x01]
+      - midi.send_realtime:
+          id: ble_midi
+          type: clock
+      - midi.send_raw:
+          id: ble_midi
+          data: [0xB0, 0x7B, 0x00]
+      - midi.inject:
+          id: ble_midi
+          data: [0x90, 0x3C, 0x64]
+      - if:
+          condition:
+            midi.is_connected: ble_midi
+          then:
+            - logger.log: "ble_midi is connected"

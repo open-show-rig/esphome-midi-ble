@@ -1,0 +1,21 @@
+esphome:
+  name: midi-ble-test-esp32-s3-idf
+
+esp32:
+  board: esp32-s3-devkitc-1
+  framework:
+    type: esp-idf
+
+logger:
+  level: VERY_VERBOSE
+
+external_components:
+  - source:
+      type: local
+      path: ../../esphome-midi/components
+  - source:
+      type: local
+      path: ../components
+
+packages:
+  common: !include common.yaml

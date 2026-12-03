@@ -1,0 +1,35 @@
+# Autoload-only test: no `midi:`, `esp32_ble:`, or `esp32_ble_server:` block in YAML,
+# default `security: none`, and explicit `type: server`.
+esphome:
+  name: midi-ble-test-no-midi
+
+esp32:
+  board: esp32-s3-devkitc-1
+  framework:
+    type: esp-idf
+
+logger:
+  level: DEBUG
+
+external_components:
+  - source:
+      type: local
+      path: ../../esphome-midi/components
+  - source:
+      type: local
+      path: ../components
+
+midi_ble:
+  - id: ble_only
+    type: server
+    on_note_on:
+      - logger.log:
+          format: "BLE note %u vel %u"
+          args: [note, velocity]
+
+interval:
+  - interval: 10s
+    then:
+      - midi.send_note_on:
+          id: ble_only
+          note: 60
