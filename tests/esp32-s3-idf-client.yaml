@@ -1,0 +1,95 @@
+# Compile-test: midi_ble `type: client` (standalone BLE-MIDI central, no esp32_ble_server, no midi: block).
+esphome:
+  name: midi-ble-test-client-esp32-s3
+
+esp32:
+  board: esp32-s3-devkitc-1
+  framework:
+    type: esp-idf
+
+logger:
+  level: VERY_VERBOSE
+
+external_components:
+  - source:
+      type: local
+      path: ../../esphome-midi/components
+  - source:
+      type: local
+      path: ../components
+
+esp32_ble_tracker:
+
+ble_client:
+  - id: keyboard_client
+    mac_address: 01:02:03:04:05:06
+  - id: pedal_client
+    mac_address: 01:02:03:04:05:07
+
+midi_ble:
+  # Explicit type: client with pairing and low-latency connection params.
+  - id: ble_keyboard
+    type: client
+    ble_client_id: keyboard_client
+    pair: true
+    sysex_max_length: 256
+    max_packets_per_loop: 12
+    request_low_latency: true
+    thru: [ble_pedal]
+    on_connect:
+      - logger.log: "BLE keyboard connected"
+      - midi.send_program_change:
+          id: ble_keyboard
+          channel: 1
+          program: 0
+    on_disconnect:
+      - logger.log: "BLE keyboard disconnected"
+    on_note_on:
+      - channel: [1, 2]
+        then:
+          - logger.log:
+              format: "Key note on ch=%u note=%u vel=%u"
+              args: [channel, note, velocity]
+    on_control_change:
+      - control: 64
+        then:
+          - midi.send_control_change:
+              id: ble_pedal
+    on_sysex:
+      - then:
+          - lambda: |-
+              ESP_LOGD("test", "Client SysEx payload of %u bytes", (unsigned) data.size());
+    on_realtime:
+      - type: [start, stop]
+        then:
+          - logger.log: "Client transport"
+
+  # Implicit type: client inferred from ble_client_id (no warning), output-only direction.
+  - id: ble_pedal
+    ble_client_id: pedal_client
+    direction: output
+    request_low_latency: false
+
+interval:
+  - interval: 10s
+    then:
+      - midi.send_note_on:
+          id: ble_keyboard
+          note: 60
+      - midi.send_note_off:
+          id: ble_keyboard
+          note: 60
+      - midi.send_pitch_bend:
+          id: ble_pedal
+          value: 2048
+      - midi.send_sysex:
+          id: ble_keyboard
+          data: [0x7E, 0x7F, 0x06, 0x01]
+      - midi.send_raw:
+          id: ble_pedal
+          data: [0xB0, 0x7B, 0x00]
+      - if:
+          condition:
+            midi.is_connected: ble_keyboard
+          then:
+            - logger.log: "ble_keyboard is connected"

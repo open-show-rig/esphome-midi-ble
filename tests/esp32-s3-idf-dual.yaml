@@ -1,0 +1,39 @@
+# Compile-test: simultaneous midi_ble `type: server` + `type: client` bridged via `thru`.
+esphome:
+  name: midi-ble-test-dual-esp32-s3
+
+esp32:
+  board: esp32-s3-devkitc-1
+  framework:
+    type: esp-idf
+
+logger:
+
+external_components:
+  - source:
+      type: local
+      path: ../../esphome-midi/components
+  - source:
+      type: local
+      path: ../components
+
+esp32_ble:
+  name: "ESPHome BLE MIDI Hub"
+  auth_req_mode: sc_bond
+
+esp32_ble_tracker:
+
+ble_client:
+  - id: remote_synth
+    mac_address: 01:02:03:04:05:06
+
+midi_ble:
+  - id: ble_server
+    type: server
+    security: encrypted
+    thru: [ble_client_port]
+  - id: ble_client_port
+    type: client
+    ble_client_id: remote_synth
+    pair: true
+    thru: [ble_server]
