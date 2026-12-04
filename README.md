@@ -111,8 +111,9 @@ are supported (`id`, `direction`, `thru`, `sysex_max_length`, `note_on_velocity_
 - **`mtu`** (*Optional*, int, `23–517`, default `247`): Local ATT MTU advertised during MTU exchange (`247` is the BLE
   Data Length Extension single-PDU sweet spot). Actual TX packet sizes automatically adapt to each subscribed peer's
   negotiated MTU (`mtu - 3`, minimum 20 bytes).
-- **`request_low_latency`** (*Optional*, bool, default `true`): On peripheral connect, requests Apple-recommended
-  low-latency BLE connection parameters (7.5–15 ms interval, 0 latency, 4 s supervision timeout).
+- **`request_low_latency`** (*Optional*, bool, default `true`): Once a client subscribes to the MIDI characteristic,
+  requests Apple-recommended low-latency BLE connection parameters (7.5–15 ms interval, 0 latency, 4 s supervision
+  timeout).
 - **`priority_advertising`** (*Optional*, bool, default `true`): Sets the 128-bit BLE-MIDI service UUID as ESPHome's
   priority advertising UUID so it is placed in the primary advertisement packet (required by iOS/iPadOS/macOS CoreMIDI
   discovery).

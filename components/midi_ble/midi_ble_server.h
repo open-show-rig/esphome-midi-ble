@@ -64,6 +64,7 @@ class MidiBleServerPort : public Component, public midi::MidiPort {
     bool active{false};
     bool subscribed{false};
     bool congested{false};
+    bool low_latency_requested{false};
   };
 
   void send_message_(const midi::MidiMessage &msg) override;

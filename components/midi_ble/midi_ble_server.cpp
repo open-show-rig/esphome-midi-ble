@@ -199,16 +199,8 @@ void MidiBleServerPort::gatts_event_handler(esp_gatts_cb_event_t event, esp_gatt
         slot->mtu = BLE_MIDI_MIN_ATT_MTU;
         slot->subscribed = false;
         slot->congested = false;
+        slot->low_latency_requested = false;
         slot->decoder.reset();
-      }
-      if (this->request_low_latency_) {
-        esp_ble_conn_update_params_t conn_params{};
-        std::memcpy(conn_params.bda, param->connect.remote_bda, sizeof(esp_bd_addr_t));
-        conn_params.min_int = BLE_MIDI_CONN_MIN_INT;
-        conn_params.max_int = BLE_MIDI_CONN_MAX_INT;
-        conn_params.latency = BLE_MIDI_CONN_LATENCY;
-        conn_params.timeout = BLE_MIDI_CONN_TIMEOUT;
-        esp_ble_gap_update_conn_params(&conn_params);
       }
       break;
     }
@@ -233,7 +225,8 @@ void MidiBleServerPort::gatts_event_handler(esp_gatts_cb_event_t event, esp_gatt
       break;
     }
     case ESP_GATTS_WRITE_EVT: {
-      if (this->cccd_handle_ != 0 && param->write.handle == this->cccd_handle_ && param->write.len == 2) {
+      if (this->cccd_handle_ != 0 && param->write.handle == this->cccd_handle_ && param->write.len == 2 &&
+          !param->write.is_prep) {
         const uint16_t cccd =
             static_cast<uint16_t>(param->write.value[0]) | (static_cast<uint16_t>(param->write.value[1]) << 8);
         ClientSlot *slot = this->find_or_add_client_(param->write.conn_id);
@@ -242,8 +235,22 @@ void MidiBleServerPort::gatts_event_handler(esp_gatts_cb_event_t event, esp_gatt
           ESP_LOGD(TAG, "Client conn_id=%u MIDI CCCD=0x%04X (subscribed=%s)",
                    static_cast<unsigned>(param->write.conn_id), static_cast<unsigned>(cccd), YESNO(slot->subscribed));
           this->update_connected_state_();
-          if (slot->subscribed && !this->tx_queue_.empty()) {
-            this->enable_loop();
+          if (slot->subscribed) {
+            // Defer low-latency connection parameter updates until CCCD subscription so the request does not
+            // collide with SMP pairing/passkey entry on encrypted links.
+            if (this->request_low_latency_ && !slot->low_latency_requested) {
+              slot->low_latency_requested = true;
+              esp_ble_conn_update_params_t conn_params{};
+              std::memcpy(conn_params.bda, param->write.bda, sizeof(esp_bd_addr_t));
+              conn_params.min_int = BLE_MIDI_CONN_MIN_INT;
+              conn_params.max_int = BLE_MIDI_CONN_MAX_INT;
+              conn_params.latency = BLE_MIDI_CONN_LATENCY;
+              conn_params.timeout = BLE_MIDI_CONN_TIMEOUT;
+              esp_ble_gap_update_conn_params(&conn_params);
+            }
+            if (!this->tx_queue_.empty()) {
+              this->enable_loop();
+            }
           }
         }
       }
