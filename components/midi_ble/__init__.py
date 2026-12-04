@@ -1,4 +1,4 @@
-"""BLE-MIDI 1.0 transport (server and future client) over ESPHome's BLE stack."""
+"""BLE-MIDI 1.0 transport (server and client) over ESPHome's BLE stack."""
 
 import logging
 
@@ -15,6 +15,8 @@ _LOGGER = logging.getLogger(__name__)
 CODEOWNERS = ["@bibach"]
 DOMAIN = "midi_ble"
 MULTI_CONF = True
+# Auto-loading midi_ble (e.g., from the deprecated ble_midi wrapper) must not create a default port.
+MULTI_CONF_NO_DEFAULT = True
 
 # Platform-to-BLE-backend mapping (mirrors ESPHome's improv_ble pattern so future platforms
 # such as Zephyr/nRF52 can be added alongside ESP32 without breaking the YAML API).
@@ -45,6 +47,7 @@ DEFAULT_TX_BUFFER_MIN_BYTES = 256
 TX_BUFFER_HEADROOM_BYTES = 128
 
 _KEY_SERVER_VALIDATED = "midi_ble_server_validated"
+_KEY_CLIENTS_VALIDATED = "midi_ble_clients_validated"
 
 midi_ble_ns = cg.esphome_ns.namespace("midi_ble")
 MidiBleServerPort = midi_ble_ns.class_("MidiBleServerPort", cg.Component, midi.MidiPort)
@@ -97,10 +100,12 @@ def AUTO_LOAD(config: list[ConfigType] | ConfigType | None = None) -> list[str]:
 _COMMON_BLE_SCHEMA = (
     cv.Schema(
         {
+            cv.GenerateID(CONF_BLE_ID): cv.use_id(esp32_ble.ESP32BLE),
             cv.Optional(CONF_TX_BUFFER_BYTES): cv.int_range(min=64, max=8192),
             cv.Optional(
                 CONF_MAX_PACKETS_PER_LOOP, default=DEFAULT_MAX_PACKETS_PER_LOOP
             ): cv.int_range(min=1, max=64),
+            cv.Optional(CONF_REQUEST_LOW_LATENCY, default=True): cv.boolean,
         }
     )
     .extend(midi.midi_port_schema(warn_on_self_thru=True))
@@ -110,36 +115,21 @@ _COMMON_BLE_SCHEMA = (
 _SERVER_SCHEMA = _COMMON_BLE_SCHEMA.extend(
     {
         cv.GenerateID(): cv.declare_id(MidiBleServerPort),
-        cv.GenerateID(CONF_BLE_ID): cv.use_id(esp32_ble.ESP32BLE),
         cv.GenerateID(CONF_BLE_SERVER_ID): cv.use_id(esp32_ble_server.BLEServer),
         cv.Optional(CONF_TYPE, default=TYPE_SERVER): cv.one_of(TYPE_SERVER, lower=True),
         cv.Optional(CONF_SECURITY, default="none"): cv.enum(SECURITY_MODES, lower=True),
         cv.Optional(CONF_MTU, default=DEFAULT_MTU): cv.int_range(min=23, max=517),
-        cv.Optional(CONF_REQUEST_LOW_LATENCY, default=True): cv.boolean,
         cv.Optional(CONF_PRIORITY_ADVERTISING, default=True): cv.boolean,
     }
 )
 
-
-def _reject_unimplemented_client(config: ConfigType) -> ConfigType:
-    raise cv.Invalid(
-        "midi_ble 'type: client' is not yet implemented; use 'type: server' (BLE peripheral) "
-        "or ESPHome's built-in 'ble_midi' component for client connections"
-    )
-
-
-_CLIENT_SCHEMA = cv.All(
-    _COMMON_BLE_SCHEMA.extend(
-        {
-            cv.GenerateID(): cv.declare_id(MidiBleClientPort),
-            cv.Optional(CONF_TYPE, default=TYPE_CLIENT): cv.one_of(
-                TYPE_CLIENT, lower=True
-            ),
-            cv.Optional(CONF_PAIR, default=False): cv.boolean,
-        }
-    ).extend(ble_client.BLE_CLIENT_SCHEMA),
-    _reject_unimplemented_client,
-)
+_CLIENT_SCHEMA = _COMMON_BLE_SCHEMA.extend(
+    {
+        cv.GenerateID(): cv.declare_id(MidiBleClientPort),
+        cv.Optional(CONF_TYPE, default=TYPE_CLIENT): cv.one_of(TYPE_CLIENT, lower=True),
+        cv.Optional(CONF_PAIR, default=False): cv.boolean,
+    }
+).extend(ble_client.BLE_CLIENT_SCHEMA)
 
 
 def _validate_ble_port(config: ConfigType) -> ConfigType:
@@ -170,7 +160,7 @@ def _validate_ble_port(config: ConfigType) -> ConfigType:
 
 
 CONFIG_SCHEMA = cv.All(
-    cv.only_on(list(BLE_SERVER_BACKENDS)),
+    cv.only_on(list(BLE_SERVER_BACKENDS | BLE_CLIENT_BACKENDS)),
     _validate_ble_port,
 )
 
@@ -214,6 +204,29 @@ def _final_validate_server(config: ConfigType, fconf: ConfigType) -> None:
             )
 
 
+def validate_unique_ble_client_ids(fconf: ConfigType) -> None:
+    """Reject duplicate ble_client_id bindings across midi_ble clients and ble_midi wrappers."""
+    if _KEY_CLIENTS_VALIDATED in fconf.data:
+        return
+    fconf.data[_KEY_CLIENTS_VALIDATED] = True
+
+    seen: dict[str, str] = {}
+    client_entries: list[tuple[str, ConfigType]] = [
+        (DOMAIN, c) for c in fconf.get(DOMAIN, []) if c[CONF_TYPE] == TYPE_CLIENT
+    ]
+    client_entries.extend(("ble_midi", c) for c in fconf.get("ble_midi", []))
+
+    for source_domain, entry in client_entries:
+        client_id = str(entry[CONF_BLE_CLIENT_ID])
+        label = f"{source_domain} '{entry[CONF_ID]}'"
+        if client_id in seen:
+            raise cv.Invalid(
+                f"BLE client '{client_id}' is referenced by both {seen[client_id]} and {label}; "
+                "at most one BLE-MIDI client port may attach to each 'ble_client'."
+            )
+        seen[client_id] = label
+
+
 def _final_validate(config: ConfigType) -> ConfigType:
     fconf = fv.full_config.get()
     if _KEY_SERVER_VALIDATED not in fconf.data:
@@ -226,6 +239,8 @@ def _final_validate(config: ConfigType) -> ConfigType:
             )
         fconf.data[_KEY_SERVER_VALIDATED] = True
 
+    validate_unique_ble_client_ids(fconf)
+
     if config[CONF_TYPE] == TYPE_SERVER:
         _final_validate_server(config, fconf)
 
@@ -235,27 +250,40 @@ def _final_validate(config: ConfigType) -> ConfigType:
 FINAL_VALIDATE_SCHEMA = _final_validate
 
 
-def _resolve_tx_buffer_bytes(config: ConfigType) -> int:
-    _, tx_enabled = midi.resolve_port_direction(config[CONF_ID], CORE.config)
+def resolve_tx_buffer_bytes(
+    sysex_max_length: int,
+    *,
+    tx_enabled: bool = True,
+    configured: int | None = None,
+) -> int:
+    """Compute TX queue byte capacity from direction, explicit override, or worst-case SysEx size."""
     if not tx_enabled:
         return 0
-    if CONF_TX_BUFFER_BYTES in config:
-        return config[CONF_TX_BUFFER_BYTES]
+    if configured is not None:
+        return configured
     # Worst-case BLE-MIDI 1.0 expansion at minimum MTU (20B payload): ~17 SysEx bytes per 23B queue record.
-    sysex_max = config[midi.CONF_SYSEX_MAX_LENGTH]
-    worst_case_sysex = ((sysex_max + 16) // 17) * 23 + 32
+    worst_case_sysex = ((sysex_max_length + 16) // 17) * 23 + 32
     return max(DEFAULT_TX_BUFFER_MIN_BYTES, worst_case_sysex + TX_BUFFER_HEADROOM_BYTES)
+
+
+def _resolve_tx_buffer_bytes(config: ConfigType) -> int:
+    _, tx_enabled = midi.resolve_port_direction(config[CONF_ID], CORE.config)
+    return resolve_tx_buffer_bytes(
+        config[midi.CONF_SYSEX_MAX_LENGTH],
+        tx_enabled=tx_enabled,
+        configured=config.get(CONF_TX_BUFFER_BYTES),
+    )
 
 
 async def to_code(config: ConfigType) -> None:
     tx_bytes = _resolve_tx_buffer_bytes(config)
+    ble_var = await cg.get_variable(config[CONF_BLE_ID])
 
     if config[CONF_TYPE] == TYPE_SERVER:
         cg.add_define("USE_MIDI_BLE_SERVER")
         var = cg.new_Pvariable(config[CONF_ID])
         await cg.register_component(var, config)
 
-        ble_var = await cg.get_variable(config[CONF_BLE_ID])
         server_var = await cg.get_variable(config[CONF_BLE_SERVER_ID])
         cg.add(var.set_ble_server(server_var))
         esp32_ble.register_gatts_event_handler(ble_var, var)
@@ -273,7 +301,9 @@ async def to_code(config: ConfigType) -> None:
         var = cg.new_Pvariable(config[CONF_ID])
         await cg.register_component(var, config)
         await ble_client.register_ble_node(var, config)
+        esp32_ble.register_ble_status_event_handler(ble_var, var)
         cg.add(var.set_pair(config[CONF_PAIR]))
         cg.add(var.set_tx_buffer_bytes(tx_bytes))
         cg.add(var.set_max_packets_per_loop(config[CONF_MAX_PACKETS_PER_LOOP]))
+        cg.add(var.set_request_low_latency(config[CONF_REQUEST_LOW_LATENCY]))
         await midi.register_midi_port(var, config)
