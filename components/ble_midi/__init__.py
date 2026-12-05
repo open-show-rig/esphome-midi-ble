@@ -44,6 +44,7 @@ CONF_ON_PROGRAM_CHANGE = "on_program_change"
 CONF_ON_SYSEX = "on_sysex"
 CONF_PAIR = "pair"
 CONF_PROGRAM = "program"
+CONF_SYSEX_BUFFER_ID = "sysex_buffer_id"
 CONF_VELOCITY = "velocity"
 
 # Backed directly by midi_ble's C++ client class (no C++ sources in this component).
@@ -159,6 +160,12 @@ def _warn_deprecated(config: ConfigType) -> ConfigType:
         "and 'control'/'data' instead of 'control_number'/'payload').",
         port_label,
     )
+    if CONF_SYSEX_BUFFER_ID in config:
+        _LOGGER.warning(
+            "ble_midi '%s': 'sysex_buffer_id' is ignored by this compatibility wrapper "
+            "(midi_ble manages its own SysEx buffers internally).",
+            port_label,
+        )
     return config
 
 
@@ -168,6 +175,7 @@ CONFIG_SCHEMA = cv.All(
         {
             cv.GenerateID(): cv.declare_id(BLEMidi),
             cv.GenerateID(midi_ble.CONF_BLE_ID): cv.use_id(esp32_ble.ESP32BLE),
+            cv.Optional(CONF_SYSEX_BUFFER_ID): cv.validate_id_name,
             cv.Optional(CONF_MAX_SYSEX_SIZE, default=256): cv.int_range(
                 min=8, max=2048
             ),
