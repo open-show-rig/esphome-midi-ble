@@ -33,15 +33,19 @@ configurations from ESPHome Core's built-in `ble_midi` component to `midi_ble` (
   `sysex_max_length`, `allow_thru_echo`, and `thru` routing option from `midi` (bridge BLE ↔ DIN UART ↔ USB-MIDI in
   one line of YAML).
 
-## Requirements
+## Requirements / Compatibility
 
-- **ESPHome 2026.11.0+** (for `esp32_ble` security options, `esp32_ble_server` pairing support, `ble_client` GATT
-  notify registration tracking, and the ESP-IDF 5.5.6 Bluedroid bonded-key retention fix).
-- **Supported targets (v1):** Any ESP32 variant with Bluetooth supported by `esp32_ble` / `esp32_ble_server` /
+- **ESPHome:** Developed and tested against ESPHome 2026.11.0 (and expected to work on newer releases).
+  ESPHome 2026.11.0+ is required for `esp32_ble` security options, `esp32_ble_server` pairing support,
+  `ble_client` GATT notify registration tracking, and the ESP-IDF 5.5.6 Bluedroid bonded-key retention fix.
+- **Hardware-tested:** ESP32-S3 with ESP-IDF — LilyGO T-Embed
+- **Compile-tested (no hardware):** ESP32, ESP32-C3, ESP32-C6 and ESP32-H2 with ESP-IDF.
+- **Supported chips (v1):** Any ESP32 variant with Bluetooth supported by `esp32_ble` / `esp32_ble_server` /
   `ble_client` (ESP32, ESP32-C2, ESP32-C3, ESP32-C5, ESP32-C6, ESP32-H2, ESP32-S3, and ESP32-P4 with `esp32_hosted`;
   not ESP32-S2). Non-ESP platforms (Zephyr/nRF52, RP2040, LibreTiny) do not yet share a platform-neutral GATT
   abstraction in ESPHome `2026.11.0`; `ble_midi_codec.h/.cpp` is kept framework-free so additional backends can be
   added cleanly later.
+- **Home Assistant:** Not required. Works fully standalone or alongside Home Assistant.
 
 ## Installation
 
