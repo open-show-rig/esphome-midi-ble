@@ -278,32 +278,25 @@ def _resolve_tx_buffer_bytes(config: ConfigType) -> int:
 async def to_code(config: ConfigType) -> None:
     tx_bytes = _resolve_tx_buffer_bytes(config)
     ble_var = await cg.get_variable(config[CONF_BLE_ID])
+    is_server = config[CONF_TYPE] == TYPE_SERVER
+    cg.add_define("USE_MIDI_BLE_SERVER" if is_server else "USE_MIDI_BLE_CLIENT")
+    var = cg.new_Pvariable(config[CONF_ID])
+    await cg.register_component(var, config)
 
-    if config[CONF_TYPE] == TYPE_SERVER:
-        cg.add_define("USE_MIDI_BLE_SERVER")
-        var = cg.new_Pvariable(config[CONF_ID])
-        await cg.register_component(var, config)
-
+    if is_server:
         server_var = await cg.get_variable(config[CONF_BLE_SERVER_ID])
         cg.add(var.set_ble_server(server_var))
         esp32_ble.register_gatts_event_handler(ble_var, var)
-        esp32_ble.register_ble_status_event_handler(ble_var, var)
 
         cg.add(var.set_security(config[CONF_SECURITY]))
         cg.add(var.set_mtu(config[CONF_MTU]))
-        cg.add(var.set_tx_buffer_bytes(tx_bytes))
-        cg.add(var.set_max_packets_per_loop(config[CONF_MAX_PACKETS_PER_LOOP]))
-        cg.add(var.set_request_low_latency(config[CONF_REQUEST_LOW_LATENCY]))
         cg.add(var.set_priority_advertising(config[CONF_PRIORITY_ADVERTISING]))
-        await midi.register_midi_port(var, config)
     else:
-        cg.add_define("USE_MIDI_BLE_CLIENT")
-        var = cg.new_Pvariable(config[CONF_ID])
-        await cg.register_component(var, config)
         await ble_client.register_ble_node(var, config)
-        esp32_ble.register_ble_status_event_handler(ble_var, var)
         cg.add(var.set_pair(config[CONF_PAIR]))
-        cg.add(var.set_tx_buffer_bytes(tx_bytes))
-        cg.add(var.set_max_packets_per_loop(config[CONF_MAX_PACKETS_PER_LOOP]))
-        cg.add(var.set_request_low_latency(config[CONF_REQUEST_LOW_LATENCY]))
-        await midi.register_midi_port(var, config)
+
+    esp32_ble.register_ble_status_event_handler(ble_var, var)
+    cg.add(var.set_tx_buffer_bytes(tx_bytes))
+    cg.add(var.set_max_packets_per_loop(config[CONF_MAX_PACKETS_PER_LOOP]))
+    cg.add(var.set_request_low_latency(config[CONF_REQUEST_LOW_LATENCY]))
+    await midi.register_midi_port(var, config)
