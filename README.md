@@ -1,8 +1,12 @@
-# ESPHome MIDI BLE (`midi_ble`)
+# ESPHome MIDI over BLE (`midi_ble`)
 
-BLE-MIDI 1.0 (MMA M1-2017-11-01) transport component for the [ESPHome MIDI](https://github.com/open-show-rig/esphome-midi)
-component suite, supporting both **BLE-MIDI server (peripheral)** and **BLE-MIDI client (central)** roles on ESPHome's
-`esp32_ble_server` and `ble_client` stacks with no Arduino dependencies.
+An [ESPHome](https://esphome.io) external component for BLE-MIDI 1.0 (MMA M1-2017-11-01), supporting both
+**BLE-MIDI server (peripheral)** and **BLE-MIDI client (central)** roles on ESPHome's `esp32_ble_server` and
+`ble_client` stacks with no Arduino dependencies.
+
+It is a transport for the [`midi`](https://github.com/open-show-rig/esphome-midi) base component: every
+`midi_ble` port has all the options, triggers, actions, and conditions of a MIDI port, and can route to and from
+any other MIDI port (virtual, UART/DIN, USB, …).
 
 This repository also includes a **deprecated** Python-only `ble_midi` compatibility wrapper to ease migrating existing
 configurations from ESPHome Core's built-in `ble_midi` component to `midi_ble` (`type: client`). See
@@ -43,7 +47,7 @@ configurations from ESPHome Core's built-in `ble_midi` component to `midi_ble` (
 - **Supported chips (v1):** Any ESP32 variant with Bluetooth supported by `esp32_ble` / `esp32_ble_server` /
   `ble_client` (ESP32, ESP32-C2, ESP32-C3, ESP32-C5, ESP32-C6, ESP32-H2, ESP32-S3, and ESP32-P4 with `esp32_hosted`;
   not ESP32-S2). Non-ESP platforms (Zephyr/nRF52, RP2040, LibreTiny) do not yet share a platform-neutral GATT
-  abstraction in ESPHome `2026.11.0`; `ble_midi_codec.h/.cpp` is kept framework-free so additional backends can be
+  abstraction in ESPHome 2026.11.0; `ble_midi_codec.h/.cpp` is kept framework-free so additional backends can be
   added cleanly later.
 - **Home Assistant:** Not required. Works fully standalone or alongside Home Assistant.
 
@@ -59,9 +63,9 @@ external_components:
     components: [midi_ble]
 ```
 
-## Minimal Configurations
+## Minimal configurations
 
-### Server — Unencrypted (quick bench / Android / open central)
+### Server — unencrypted (quick bench / Android / open central)
 
 ```yaml
 midi_ble:
@@ -73,7 +77,10 @@ midi_ble:
           args: [channel, note, velocity]
 ```
 
-### Server — Encrypted + Bonded (recommended for iPad / iPhone / macOS CoreMIDI)
+No `midi:`, `esp32_ble:`, or `esp32_ble_server:` block is required for a basic unencrypted server — `midi_ble`
+auto-loads what it needs. Add `esp32_ble:` when you want to customize the advertised `name` or enable bonding/pairing.
+
+### Server — encrypted + bonded (recommended for iPad / iPhone / macOS CoreMIDI)
 
 Apple's CoreMIDI BLE-MIDI stack expects encrypted bonding (Just Works LE Secure Connections):
 
@@ -96,7 +103,7 @@ midi_ble:
           args: [channel, note, velocity]
 ```
 
-### Client — Connecting to a BLE-MIDI Keyboard / Controller
+### Client — connecting to a BLE-MIDI keyboard / controller
 
 ```yaml
 esp32_ble_tracker:
@@ -118,57 +125,86 @@ midi_ble:
           args: [channel, note, velocity]
 ```
 
-## Configuration Variables
+## Configuration variables
 
-All common [MIDI port options, triggers, actions, and conditions](https://github.com/open-show-rig/esphome-midi/blob/main/README.md)
-are supported (`id`, `direction`, `thru`, `sysex_max_length`, `note_on_velocity_zero_as_note_off`, `allow_thru_echo`,
-`on_connect`, `on_disconnect`, `on_message`, `on_note_on`, `on_note_off`, `on_control_change`, `on_program_change`,
-`on_pitch_bend`, `on_channel_pressure`, `on_poly_pressure`, `on_sysex`, `on_realtime`).
+### Role and common BLE options
 
-### Role & Common BLE Options
-
-- **`type`** (*Optional*, enum): `server` or `client`. If omitted, defaults to `client` when `ble_client_id` is set,
+- **id** (*Optional*, ID): The port ID, used by actions, conditions, and `thru`.
+- **type** (*Optional*, string): `server` or `client`. If omitted, defaults to `client` when `ble_client_id` is set,
   otherwise defaults to `server` (emitting a validation warning unless `ble_server_id` is set, so the role is explicit).
   At most one `type: server` entry is allowed per device; multiple `type: client` entries (each bound to a distinct
   `ble_client_id`) are supported.
-- **`tx_buffer_bytes`** (*Optional*, int, `64–8192`): Pre-allocated TX packet queue capacity in bytes. When omitted,
+- **tx_buffer_bytes** (*Optional*, int, 64–8192): Pre-allocated TX packet queue capacity in bytes. When omitted,
   auto-sized to hold a worst-case `sysex_max_length` message at minimum MTU plus headroom (or `0` when
   `direction: input`).
-- **`max_packets_per_loop`** (*Optional*, int, `1–64`, default `8`): Maximum BLE-MIDI packets flushed per `loop()`
-  iteration.
-- **`request_low_latency`** (*Optional*, bool, default `true`): Once MIDI notifications are enabled on the link,
-  requests Apple-recommended low-latency BLE connection parameters (7.5–15 ms interval, 0 latency, 4 s supervision
-  timeout).
-- **`ble_id`** (*Optional*, ID): ID of the `esp32_ble` component (auto-resolved).
+- **max_packets_per_loop** (*Optional*, int, 1–64): Maximum BLE-MIDI packets flushed per `loop()` iteration.
+  Default `8`.
+- **request_low_latency** (*Optional*, boolean): Once MIDI notifications are enabled on the link, requests
+  Apple-recommended low-latency BLE connection parameters (7.5–15 ms interval, 0 latency, 4 s supervision timeout).
+  Default `true`.
+- **ble_id** (*Optional*, ID): ID of the `esp32_ble` component (auto-resolved).
 
-### Server Options (`type: server`)
+### Server options (`type: server`)
 
-- **`security`** (*Optional*, enum, default `none`): GATT encryption requirement applied to both the MIDI I/O
-  characteristic and its CCCD (`0x2902`):
+- **security** (*Optional*, string): GATT encryption requirement applied to both the MIDI I/O characteristic and its
+  CCCD (`0x2902`). Default `none`.
   - `none`: Unencrypted read/write/notify (no pairing required).
   - `encrypted`: Requires an encrypted link (Just Works bonding; requires `esp32_ble.auth_req_mode`, e.g. `sc_bond`).
   - `encrypted_mitm`: Requires an authenticated MITM-protected link (requires an MITM `esp32_ble.auth_req_mode` such as
     `sc_mitm_bond` plus either `esp32_ble.io_capability` != `none` or `esp32_ble_server.passkey`).
-- **`mtu`** (*Optional*, int, `23–517`, default `247`): Local ATT MTU advertised during MTU exchange (`247` is the BLE
-  Data Length Extension single-PDU sweet spot). Actual TX packet sizes automatically adapt to each subscribed peer's
-  negotiated MTU (`mtu - 3`, minimum 20 bytes).
-- **`priority_advertising`** (*Optional*, bool, default `true`): Sets the 128-bit BLE-MIDI service UUID as ESPHome's
-  priority advertising UUID so it is placed in the primary advertisement packet (required by iOS/iPadOS/macOS CoreMIDI
-  discovery).
-- **`ble_server_id`** (*Optional*, ID): ID of the `esp32_ble_server` component (auto-resolved).
+- **mtu** (*Optional*, int, 23–517): Local ATT MTU advertised during MTU exchange (`247` is the BLE Data Length
+  Extension single-PDU sweet spot). Actual TX packet sizes automatically adapt to each subscribed peer's negotiated
+  MTU (`mtu - 3`, clamped to 20–512 bytes). Default `247`.
+- **priority_advertising** (*Optional*, boolean): Sets the 128-bit BLE-MIDI service UUID as ESPHome's priority
+  advertising UUID so it is placed in the primary advertisement packet (required by iOS/iPadOS/macOS CoreMIDI
+  discovery). Default `true`.
+- **ble_server_id** (*Optional*, ID): ID of the `esp32_ble_server` component (auto-resolved).
 
-### Client Options (`type: client`)
+### Client options (`type: client`)
 
-- **`ble_client_id`** (*Required*, ID): ID of the `ble_client` entry managing the connection to the remote BLE-MIDI
-  peripheral (auto-resolved if there is only one `ble_client`). At most one BLE-MIDI client port may attach to a given
-  `ble_client_id`.
-- **`pair`** (*Optional*, bool, default `false`): Initiate BLE pairing/encryption immediately upon opening the GATT
-  connection. For MITM pairing (passkey / numeric comparison), configure `esp32_ble.auth_req_mode` / `io_capability`
-  and the pairing triggers/actions on `ble_client:`.
+- **ble_client_id** (*Optional*, ID): ID of the `ble_client` entry managing the connection to the remote BLE-MIDI
+  peripheral. Required when there is more than one `ble_client` (or when omitting `type:` so the client role can be
+  inferred). At most one BLE-MIDI client port may attach to a given `ble_client_id`.
+- **pair** (*Optional*, boolean): Initiate BLE pairing/encryption immediately upon opening the GATT connection. For
+  MITM pairing (passkey / numeric comparison), configure `esp32_ble.auth_req_mode` / `io_capability` and the pairing
+  triggers/actions on `ble_client:`. Default `false`.
+
+Plus the options shared by every MIDI port (see the
+[`midi` README](https://github.com/open-show-rig/esphome-midi/blob/main/README.md)):
+
+- **direction** (*Optional*, string): `input`, `output`, or `both` (default `both`). Disabling RX or TX skips
+  allocating its SysEx buffer (and skips allocating the TX packet queue when `direction: input`).
+- **thru** (*Optional*, list of port IDs): Ports every received message is sent out of. Listing this port's own ID
+  emits a validation warning (since BLE TX and RX talk to the same remote peer) unless `allow_thru_echo: true` is set.
+- **allow_thru_echo** (*Optional*, boolean): Allow messages originating on this port to be forwarded back out of it
+  through an intermediate loopback bus, and suppress the self-thru warning. Default `false`.
+- **sysex_max_length** (*Optional*, int, 4–8192): Largest SysEx message kept, including `F0`/`F7`. Default `128`.
+- **note_on_velocity_zero_as_note_off** (*Optional*, boolean): Default `true`.
+
+## Triggers, actions and conditions
+
+All triggers (`on_connect`, `on_disconnect`, `on_message`, `on_note_on`, `on_note_off`, `on_control_change`,
+`on_program_change`, `on_pitch_bend`, `on_channel_pressure`, `on_poly_pressure`, `on_sysex`, `on_realtime`),
+actions (`midi.send`, `midi.send_note_on`, `midi.send_note_off`, `midi.send_control_change`,
+`midi.send_program_change`, `midi.send_pitch_bend`, `midi.send_channel_pressure`, `midi.send_poly_pressure`,
+`midi.send_sysex`, `midi.send_realtime`, `midi.send_raw`, `midi.inject`), and the `midi.is_connected`
+condition from the
+[`midi` component](https://github.com/open-show-rig/esphome-midi/blob/main/README.md) work on `midi_ble` ports.
+See [`esphome-midi/EXAMPLES.md`](https://github.com/open-show-rig/esphome-midi/blob/main/EXAMPLES.md) for
+filtering-thru, remapping, and routing patterns.
+
+Connection state (`midi.is_connected`, `on_connect`, `on_disconnect`):
+- On `type: server`: transitions to connected when the first client subscribes to notifications on the MIDI CCCD
+  (`0x2902`), and to disconnected when the last subscribed client unsubscribes or disconnects.
+- On `type: client`: transitions to connected once service discovery finds the BLE-MIDI characteristic and the
+  peripheral accepts the CCCD notification subscription (`ESP_GATTC_WRITE_DESCR_EVT`), and to disconnected on link
+  loss, disconnect, or BLE disable.
+- Messages sent while disconnected are dropped immediately and counted in both `tx_dropped` and the port's
+  `tx_disconnected` counter in `dump_config()`.
 
 ## Examples
 
-### BLE-MIDI Server ↔ DIN UART Bridge
+### BLE-MIDI server ↔ DIN UART bridge
 
 ```yaml
 esp32_ble:
@@ -194,7 +230,7 @@ midi_ble:
     thru: [din]
 ```
 
-### Simultaneous BLE-MIDI Server + Client Hub
+### Simultaneous BLE-MIDI server + client hub
 
 ```yaml
 esp32_ble:
@@ -219,7 +255,7 @@ midi_ble:
     thru: [host_ble]
 ```
 
-## Transitioning from ESPHome Core `ble_midi` (Deprecated Wrapper)
+## Transitioning from ESPHome Core `ble_midi` (deprecated wrapper)
 
 > **Deprecated:** The `ble_midi` component in this repository is **deprecated** and exists **only** as a temporary
 > drop-in replacement to help users transition from ESPHome Core's built-in `ble_midi` component to `midi_ble`
@@ -245,40 +281,57 @@ external_components:
 Running `esphome config` or `esphome compile` with `ble_midi:` emits a deprecation warning reminding you to migrate to
 `midi_ble`.
 
-### Migration Checklist (`ble_midi` → `midi_ble` with `type: client`)
+### Migration checklist (`ble_midi` → `midi_ble` with `type: client`)
 
 | ESPHome Core `ble_midi` | `midi_ble` (`type: client`) |
 |---|---|
 | `ble_midi:` | `midi_ble:` with `type: client` |
 | Channels `0–15` (default `0`) | Channels `1–16` (default `1`) |
 | `max_sysex_size` (default `256`) | `sysex_max_length` (default `128`) |
+| `sysex_buffer_id` | Not needed (ignored with a warning by the wrapper; `midi_ble` manages its own buffers) |
 | `on_note_on` / `on_note_off`: `(note, velocity, channel)` | `(channel, note, velocity)` (plus optional `channel` / `note` filters) |
 | `on_control_change`: `(control_number, value, channel)` | `(channel, control, value)` (plus optional `channel` / `control` filters) |
-| `on_program_change`: `(program, channel)` | `(channel, program)` |
-| `on_pitch_bend`: `(value, channel)` | `(channel, value)` |
-| `on_message`: `(std::span<const uint8_t> data)` | `(const MidiMessage &msg)` |
+| `on_program_change`: `(program, channel)` | `(channel, program)` (plus optional `channel` filter) |
+| `on_pitch_bend`: `(value, channel)` | `(channel, value)` (plus optional `channel` filter) |
+| `on_message`: `(std::span<const uint8_t> data)` | `(const midi::MidiMessage &msg)` |
 | `ble_midi.send_note_on` / `send_note_off` (default `velocity: 64`) | `midi.send_note_on` (default `127`) / `midi.send_note_off` (default `0`) |
 | `ble_midi.send_control_change` (`control_number:`) | `midi.send_control_change` (`control:`) |
 | `ble_midi.send_sysex` (`payload:`) | `midi.send_sysex` (`data:`) |
 | `ble_midi.send_program_change` / `send_pitch_bend` / `send_raw` | `midi.send_program_change` / `send_pitch_bend` / `send_raw` |
 | `ble_midi.connected` | `midi.is_connected` |
 
-## Notes & Limitations
+## Limitations
 
-- **Connection state (`midi.is_connected` / `on_connect` / `on_disconnect`):**
-  - On `type: server`: transitions to connected when the first client subscribes to notifications on the MIDI CCCD
-    (`0x2902`), and to disconnected when the last subscribed client unsubscribes or disconnects.
-  - On `type: client`: transitions to connected once service discovery finds the BLE-MIDI characteristic and the
-    peripheral accepts the CCCD notification subscription (`ESP_GATTC_WRITE_DESCR_EVT`), and to disconnected on link
-    loss, disconnect, or BLE disable.
-  - Messages sent while disconnected are dropped and counted in `tx_dropped`.
 - **Multi-client servers:** `esp32_ble_server.max_clients` (default `1`, up to `9`) is supported. Outgoing notifications
   are sized to the minimum negotiated MTU across subscribed clients and broadcast to all subscribed clients.
 - **Client write mode:** Prefers GATT Write Without Response (`ESP_GATT_WRITE_TYPE_NO_RSP`) per the BLE-MIDI 1.0 spec
   and automatically falls back to serialized Write With Response (`ESP_GATT_WRITE_TYPE_RSP`) if a peripheral does not
   advertise `WRITE_NR`.
-- **Self-thru warning:** `thru: [ble]` emits a validation warning because BLE TX and RX talk to the same remote peer.
+- **Self-thru warning:** `thru: [ble]` emits a validation warning because BLE TX and RX talk to the same remote peer,
+  unless `allow_thru_echo: true` is set.
+
+## Support
+
+Part of [open-show-rig](https://github.com/open-show-rig). If this is useful to you, please consider
+[sponsoring the maintainer](https://github.com/sponsors/bibach).
+
+## Acknowledgments
+
+- The [ESPHome](https://esphome.io) project and its contributors, including its `esp32_ble`, `esp32_ble_server`,
+  `ble_client`, and built-in `ble_midi` components.
+- The original [UART MIDI input component](https://github.com/muxa/esphome-midi) by
+  [muxa](https://github.com/muxa), and the [FortySevenEffects Arduino MIDI
+  Library](https://github.com/FortySevenEffects/arduino_midi_library). This suite grew from that starting point
+  and has been rebuilt from scratch for modularity and ESP-IDF compatibility without Arduino dependencies.
+
+*open-show-rig is an independent community project and is not affiliated with or endorsed by ESPHome
+or the Open Home Foundation.*
 
 ## License
 
-Dual-licensed like ESPHome: C++ sources under GPL-3.0-only, Python and documentation under MIT. See `LICENSE`.
+This project is licensed under the same dual-license arrangement as ESPHome:
+
+- C++ runtime code: GPL-3.0-only
+- Python and other files: MIT
+
+See [LICENSE](LICENSE) for details.
