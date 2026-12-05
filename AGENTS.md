@@ -42,7 +42,7 @@ drop-in transition wrapper — for the ESPHome MIDI component suite.
 - **`components/midi_ble/__init__.py`**:
   - `MULTI_CONF = True` and `MULTI_CONF_NO_DEFAULT = True` (so auto-loading from `ble_midi` creates no default port).
   - Unified `midi_ble` schema with optional `type:` (`server` | `client`; defaults to `client` if `ble_client_id` is
-    present, else `server` with a warning).
+    present, else `server` — emitting a warning unless `ble_server_id` is set).
   - Config-aware `AUTO_LOAD(config)` loads `midi` plus only the backend needed (`esp32_ble_server` for `server`,
     `ble_client` for `client`) using a platform-backend map (matching `improv_ble`) for future Zephyr/nRF52 expansion.
   - `FINAL_VALIDATE_SCHEMA` enforces at most one `type: server` port, unique `ble_client_id` across all `midi_ble`

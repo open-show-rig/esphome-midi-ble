@@ -140,13 +140,14 @@ def _validate_ble_port(config: ConfigType) -> ConfigType:
         if CONF_BLE_CLIENT_ID in config:
             config[CONF_TYPE] = TYPE_CLIENT
         else:
-            port_label = config.get(CONF_ID, "<unnamed>")
-            _LOGGER.warning(
-                "midi_ble '%s': 'type' not specified; defaulting to 'server'. "
-                "Set 'type: server' explicitly to silence this warning.",
-                port_label,
-            )
             config[CONF_TYPE] = TYPE_SERVER
+            if CONF_BLE_SERVER_ID not in config:
+                port_label = config.get(CONF_ID, "<unnamed>")
+                _LOGGER.warning(
+                    "midi_ble '%s': 'type' not specified; defaulting to 'server'. "
+                    "Set 'type: server' explicitly to silence this warning.",
+                    port_label,
+                )
 
     role = config[CONF_TYPE]
     if role == TYPE_SERVER:

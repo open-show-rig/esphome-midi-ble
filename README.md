@@ -124,8 +124,9 @@ are supported (`id`, `direction`, `thru`, `sysex_max_length`, `note_on_velocity_
 ### Role & Common BLE Options
 
 - **`type`** (*Optional*, enum): `server` or `client`. If omitted, defaults to `client` when `ble_client_id` is set,
-  otherwise defaults to `server` (with a validation warning so the role is explicit). At most one `type: server` entry
-  is allowed per device; multiple `type: client` entries (each bound to a distinct `ble_client_id`) are supported.
+  otherwise defaults to `server` (emitting a validation warning unless `ble_server_id` is set, so the role is explicit).
+  At most one `type: server` entry is allowed per device; multiple `type: client` entries (each bound to a distinct
+  `ble_client_id`) are supported.
 - **`tx_buffer_bytes`** (*Optional*, int, `64–8192`): Pre-allocated TX packet queue capacity in bytes. When omitted,
   auto-sized to hold a worst-case `sysex_max_length` message at minimum MTU plus headroom (or `0` when
   `direction: input`).
